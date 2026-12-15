@@ -17,16 +17,19 @@ describe("ProductsController", () => {
     service = moduleRef.get(ProductsService);
   });
 
-  it("delegates GET /products to ProductsService with request base URL", () => {
+  it("delegates GET /products with query filters to ProductsService", () => {
     const spy = jest.spyOn(service, "findAll");
     const mockReq = {
       protocol: "http",
       get: jest.fn().mockReturnValue("127.0.0.1:8082"),
     } as unknown as Request;
 
-    const result = controller.findAll(mockReq);
+    const result = controller.findAll(mockReq, "LLM", "AI & LLMs");
 
-    expect(spy).toHaveBeenCalledWith("http://127.0.0.1:8082");
-    expect(result).toHaveLength(9);
+    expect(spy).toHaveBeenCalledWith("http://127.0.0.1:8082", {
+      q: "LLM",
+      category: "AI & LLMs",
+    });
+    expect(result.length).toBeGreaterThan(0);
   });
 });

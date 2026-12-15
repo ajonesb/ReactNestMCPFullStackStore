@@ -4,7 +4,7 @@ import TanchatHeader from "../integrations/tanchat/header-user";
 
 export default function Header() {
   return (
-    <header className="px-4 py-3 flex items-center justify-between bg-gray-950 text-white border-b border-gray-800">
+    <header className="px-6 py-3 flex items-center justify-between bg-zinc-950 text-zinc-100 border-b border-zinc-800/80">
       <div className="flex items-center gap-6">
         <Link to="/" className="flex items-center gap-2 font-bold text-lg">
           <span className="px-2 py-0.5 text-xs font-semibold rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">

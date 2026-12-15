@@ -56,11 +56,11 @@ flowchart TB
 Each backend follows a modular NestJS MVC + Dependency Injection structure with Jest unit tests:
 
 * **`apps/products-api`** (`:8082`)
-  * `ProductsController` (`GET /products`, `GET /products/:id`) delegates to `ProductsService`.
-  * Returns IT & AI book catalog entries with real cover URLs from the Open Library Covers API (`https://covers.openlibrary.org/b/isbn/<isbn>-L.jpg`).
+  * `ProductsController` exposes `GET /products` (with optional `?q=` keyword search and `?category=` filter) and `GET /products/:id`, delegating to `ProductsService`.
+  * Serves a curated 22-book catalog focused on **AI & LLMs**, plus **Full Stack**, **Frontend**, **Programming Languages**, and **Architecture & Craft**, with verified Open Library cover URLs (`https://covers.openlibrary.org/b/isbn/<isbn>-L.jpg`).
 * **`apps/fulfillment-api`** (`:8080`)
   * `FulfillmentController` exposes `GET /inventory`, `GET /orders`, and `POST /purchase`.
-  * `FulfillmentService` lazily initializes in-memory inventory and seed orders by fetching the catalog through an injectable `ProductsClientService` (`PRODUCTS_API_URL`, default `http://127.0.0.1:8082`).
+  * `FulfillmentService` owns in-memory inventory/orders state and lazily initializes it by fetching the catalog through an injectable `ProductsClientService` (`PRODUCTS_API_URL`, default `http://127.0.0.1:8082`).
   * Validates stock and payloads using NestJS `BadRequestException` and `NotFoundException`.
 * **`apps/mcp-order-server`** (`:8081` & `stdio`)
   * **Transport (`McpController`)**: Exposes `GET /sse` and `POST /messages?sessionId=...`.
@@ -68,16 +68,30 @@ Each backend follows a modular NestJS MVC + Dependency Injection structure with 
   * **Tool Registration (`OrderToolsService` + `McpServerFactory`)**: Registers three Zod-validated MCP tools backed by an injectable `FulfillmentClientService` (`FULFILLMENT_API_URL`, default `http://127.0.0.1:8080`):
     * `getOrders` — Fetches all orders.
     * `getInventory` — Fetches current stock joined with book details.
-    * `purchase` — Places an order (`customerName`, `items: [{ bookId, quantity }]`).
+    * `purchase` — Places an order (`customerName`, `items: [{ bookId, quantity }]`), with `z.preprocess` + `z.coerce.number()` coercion for local LLM resilience.
   * **Stdio Entrypoint (`src/stdio.ts`)**: Boots a headless NestJS DI container (`NestFactory.createApplicationContext`) wired to `StdioServerTransport` for local CLI/IDE MCP clients.
 
-### 2. AI Host, MCP Client & Generative UI (`apps/frontend`)
+#### Why `*Service` vs. `*ClientService`?
+Across the NestJS backends, we follow a consistent microservice naming pattern:
+* **`*Service`** (e.g., `ProductsService`, `FulfillmentService`) **owns domain logic and state** inside its microservice.
+* **`*ClientService`** (e.g., `ProductsClientService`, `FulfillmentClientService`) is a **thin, injectable HTTP proxy** that calls another microservice over the network—mirroring the target service's method names (`getOrders`, `getInventory`, `purchase`) with zero business logic.
 
-* **Hybrid Tool Composition (`src/utils/ai-tools.ts`)**: Merges three tool categories into one registry for `streamText`:
-  1. **Remote MCP Tools** (`getOrders`, `getInventory`, `purchase`) discovered dynamically over SSE from `http://127.0.0.1:8081/sse` via `experimental_createMCPClient`.
-  2. **Local Server Tool** (`getProducts`) calling `products-api:8082`.
-  3. **Client-Side Generative UI Tool** (`recommendBook`) defined without an `execute` handler. When invoked by the LLM, `AIAssistant.tsx` renders an interactive `<BookRecommendation />` card directly in the chat stream.
-* **Agentic Execution**: Configured in `src/utils/ai-config.ts` against Ollama (`llama3.2` at `http://127.0.0.1:11434/v1`) with `maxSteps: 10`, enabling multi-step flows (e.g., browse products → check stock → complete purchase) from a single user prompt.
+This keeps `mcp-order-server` decoupled as a pure protocol adapter over `fulfillment-api` (mirroring real-world systems where an existing backend is wrapped by MCP without modifying it) and makes every service trivial to unit test by mocking its injected `*ClientService`.
+
+### 2. Frontend Storefront, Service Layer & AI Host (`apps/frontend`)
+
+The frontend is organized into a clean, DRY service-oriented structure:
+* **Config & Types (`src/config/env.ts`, `src/types/book.ts`)**: Centralized service URLs/model config and shared `Book` / `BookCategory` types.
+* **Services (`src/services/`)**:
+  * `books.service.ts` — `BooksService` (`getAll`, `getById`) plus TanStack Query `booksQueryOptions` / `bookByIdQueryOptions`.
+  * `mcp.service.ts` — `McpService.connectOrderTools()` manages the SSE `experimental_createMCPClient` connection and exposes a safe `close()` handle.
+  * `chat.service.ts` — Single `ChatService.streamChat()` entrypoint used by `POST /api/chat` (configured against Ollama `llama3.2` with `maxSteps: 10`), merging three tool classes and closing the MCP SSE session in `onFinish`:
+    1. **Remote MCP Tools** (`getOrders`, `getInventory`, `purchase`) discovered dynamically from `mcp-order-server:8081/sse`.
+    2. **Local Server Tool** (`getProducts`) calling `booksService.getAll({ q, category })`.
+    3. **Client-Side Generative UI Tool** (`recommendBook`) defined without an `execute` handler so `ChatMessages` renders an interactive `<BookRecommendation />` card backed by TanStack Query.
+* **Discovery UI & Shared Components**:
+  * `hooks/useBookCatalog.ts` + `components/books/` (`CatalogToolbar`, `BookShelf`, `BookCard`) power live search, trending topic chips, category filters, sorting, and curated shelves (**Latest in AI & Tech**, **Books We Think You'll Love**, **Most Popular in AI & Technology**).
+  * `components/chat/` (`ChatMessages`, `ChatComposer`, `AIAssistant`, `BookRecommendation`) are shared between the header AI drawer and the full-page `/chat` route.
 
 ### 3. Admin Dashboard (`apps/admin`)
 
@@ -160,6 +174,10 @@ pnpm --filter mcp-order-server run start:stdio
 | `fulfillment-api` | `PRODUCTS_API_URL` | `http://127.0.0.1:8082` | Upstream catalog URL |
 | `mcp-order-server` | `PORT` | `8081` | HTTP/SSE listening port |
 | `mcp-order-server` | `FULFILLMENT_API_URL` | `http://127.0.0.1:8080` | Upstream fulfillment API URL |
+| `frontend` | `PRODUCTS_API_URL` | `http://127.0.0.1:8082` | Catalog API base URL |
+| `frontend` | `MCP_SSE_URL` | `http://127.0.0.1:8081/sse` | MCP server SSE endpoint |
+| `frontend` | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible LLM endpoint |
+| `frontend` | `OLLAMA_MODEL` | `llama3.2` | Model name used by `ChatService` |
 
 ---
 
