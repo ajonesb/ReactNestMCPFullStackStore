@@ -4,7 +4,8 @@ A full-stack e-commerce reference application demonstrating how to integrate an 
 
 Shoppers can browse IT, programming, and AI books, ask the AI assistant for recommendations (rendered as interactive Generative UI cards), check real-time inventory, and place orders—while an Admin dashboard reflects stock changes and new orders immediately.
 
-<img width="1913" height="1008" alt="image" src="https://github.com/user-attachments/assets/ce4aed41-713e-4f5d-984b-4591e1a14218" />
+<img width="1892" height="929" alt="image" src="https://github.com/user-attachments/assets/bb550cf9-79c2-4e81-b995-5c7fbba84a2c" />
+
 
 ---
 
